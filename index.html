@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+    <meta charset="UTF-8">
+    <title>The Latest Horizon - Activation Portal</title>
+    <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
+    
+    <style>
+        :root { --red: #ff3e3e; --dark: #0a0a0a; --gray: #1a1a1a; --success: #2ecc71; }
+        body { background: var(--dark); color: white; font-family: 'Segoe UI', Tahoma, sans-serif; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 20px; box-sizing: border-box; }
+        .window { background: #111; width: 450px; padding: 40px; border-radius: 20px; border: 1px solid #333; text-align: center; box-shadow: 0 0 50px rgba(255,62,62,0.1); }
+        h1 { font-style: italic; color: var(--red); text-transform: uppercase; letter-spacing: 2px; margin-bottom: 20px; }
+        input { width: 100%; padding: 14px; margin: 10px 0; background: var(--gray); border: 1px solid #444; color: white; border-radius: 8px; box-sizing: border-box; font-size: 16px; outline: none; }
+        input:focus { border-color: var(--red); }
+        .btn { width: 100%; padding: 16px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; transition: 0.3s; margin-top: 10px; text-transform: uppercase; background: var(--red); color: white; }
+        .btn:hover { transform: scale(1.02); background: #cc0000; }
+        #finalCardImage { width: 100%; border-radius: 12px; margin-top: 20px; border: 1px solid #444; display: block; }
+        canvas { display: none; }
+        .info-text { font-size: 13px; color: #888; margin-bottom: 20px; }
+        .loader { display: none; margin: 20px auto; border: 4px solid #333; border-top: 4px solid var(--red); border-radius: 50%; width: 30px; height: 30px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+<div class="window">
+    <div id="step-login">
+        <h1>Member Login</h1>
+        <p class="info-text">Regisztrálj a Horizon rendszerbe!</p>
+        <input type="text" id="user" placeholder="Felhasználónév">
+        <input type="email" id="mail" placeholder="Gmail címed">
+        <input type="password" id="pass" placeholder="Jelszó">
+        <button class="btn" onclick="goToActivation()">Folytatás az aktiváláshoz</button>
+    </div>
+
+    <div id="step-activate" style="display:none;">
+        <h1>Activation</h1>
+        <p class="info-text">Add meg a kódodat. A kártyát elküldjük e-mailben is!</p>
+        <input type="text" id="input-key" placeholder="Aktiváló kód (pl. TLH-ABCD)">
+        <button class="btn" id="finalBtn" onclick="syncAndSend()">Aktiválás és Küldés</button>
+        <button class="btn" style="background:#222; color:#888; font-size: 11px;" onclick="generateKey()">Kód generálása</button>
+        <div id="card-preview" style="display:none; margin-top:15px; padding:10px; border:1px dashed var(--red);">
+            <h3 id="display-key" style="color:var(--red); font-family:monospace;"></h3>
+        </div>
+        <div class="loader" id="loader"></div>
+    </div>
+
+    <div id="step-final" style="display:none;">
+        <h2 style="color: var(--success);">Sikeres Aktiválás!</h2>
+        <p class="info-text">Az e-mailt elküldtük. A kártyádat alább mentheted:</p>
+        <img id="finalCardImage">
+        <a id="downloadLink" download="Horizon_Card.png">
+            <button class="btn" style="background: var(--success);">Kártya mentése (PNG)</button>
+        </a>
+    </div>
+</div>
+
+<canvas id="cardCanvas" width="1024" height="512"></canvas>
+
+<script>
+    // --- KONFIGURÁCIÓ ---
+    const SERVICE_ID = 'service_c69aq4h'; 
+    const TEMPLATE_ID = 'template_8ov30lh'; 
+    const PUBLIC_KEY = 'jGBRE7BGqezd4xWmF'; 
+    
+    const API_KEY = '$2a$10$Sr3y5TFKuvRsODmV/8WYdOwrCcrq9SHwDXOihIztGI2p6akU/ztHa'; 
+    const BIN_ID = '69e673a5aaba8821971cccf0';
+    // Itt a te új képed URL-je (ImgBB vagy hasonló direkt link ajánlott)
+    const CARD_IMAGE_URL = 'https://i.ibb.co/3sX8M8f/the-latest-horizon.png'; 
+
+    emailjs.init(PUBLIC_KEY);
+
+    let tempUserData = {};
+    let finalKey = "";
+
+    function goToActivation() {
+        const u = document.getElementById('user').value;
+        const m = document.getElementById('mail').value;
+        const p = document.getElementById('pass').value;
+        if(!u || !m || !p) return alert("Minden mezőt tölts ki!");
+        tempUserData = { username: u, gmail: m, password: p };
+        document.getElementById('step-login').style.display = 'none';
+        document.getElementById('step-activate').style.display = 'block';
+    }
+
+    function generateKey() {
+        finalKey = "TLH-" + Math.random().toString(36).substr(2, 4).toUpperCase() + "-" + Math.random().toString(36).substr(2, 4).toUpperCase();
+        document.getElementById('display-key').innerText = finalKey;
+        document.getElementById('input-key').value = finalKey;
+        document.getElementById('card-preview').style.display = 'block';
+    }
+
+    async function syncAndSend() {
+        finalKey = document.getElementById('input-key').value;
+        if(finalKey.length < 5) return alert("Hibás kód!");
+
+        document.getElementById('finalBtn').disabled = true;
+        document.getElementById('loader').style.display = 'block';
+
+        try {
+            // 1. Mentés JSONBin-be
+            const getResp = await fetch(`https://api.jsonbin.io/v3/b/${BIN_ID}/latest`, { headers: { 'X-Master-Key': API_KEY } });
+            const db = await getResp.json();
+            db.record.users.push({ ...tempUserData, activated_key: finalKey, date: new Date().toLocaleString() });
+            await fetch(`https://api.jsonbin.io/v3/b/${BIN_ID}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json', 'X-Master-Key': API_KEY },
+                body: JSON.stringify(db.record)
+            });
+
+            // 2. E-mail küldése
+            const emailParams = {
+                username: tempUserData.username,
+                to_email: tempUserData.gmail,
+                activated_key: finalKey
+            };
+            await emailjs.send(SERVICE_ID, TEMPLATE_ID, emailParams);
+
+            // 3. Kép készítése
+            drawCard(finalKey);
+
+        } catch (e) {
+            alert("Hiba történt! Ellenőrizd az internetet vagy az EmailJS-t.");
+            document.getElementById('finalBtn').disabled = false;
+            document.getElementById('loader').style.display = 'none';
+        }
+    }
+
+    function drawCard(code) {
+        const canvas = document.getElementById('cardCanvas');
+        const ctx = canvas.getContext('2d');
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.src = CARD_IMAGE_URL;
+
+        img.onload = function() {
+            // Rajzoljuk ki az alap képet
+            ctx.drawImage(img, 0, 0, 1024, 512);
+            
+            // Beállítjuk a kód stílusát a vonalra
+            ctx.font = 'bold 28px monospace';
+            ctx.fillStyle = '#1c1c1c'; // Sötét szín a világos dobozba
+            ctx.textAlign = 'left';
+            
+            // KOORDINÁTÁK: X=35 (a doboz kezdete), Y=445 (a szaggatott vonal magassága)
+            // Ezeket finomítsd, ha elcsúszna!
+            ctx.fillText(code, 35, 445); 
+            
+            const dataURL = canvas.toDataURL("image/png");
+            document.getElementById('finalCardImage').src = dataURL;
+            document.getElementById('downloadLink').href = dataURL;
+            
+            document.getElementById('step-activate').style.display = 'none';
+            document.getElementById('step-final').style.display = 'block';
+        };
+    }
+</script>
+</body>
+</html>
